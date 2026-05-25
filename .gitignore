@@ -1,0 +1,7 @@
+Manifest.toml
+*.jl.cov
+*.jl.mem
+*.so
+*.dylib
+*.dll
+.vscode/

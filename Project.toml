@@ -1,0 +1,20 @@
+name = "MIT336"
+uuid = "855b10c5-8f48-4329-abcd-7a17081e3956"
+version = "0.1.0"
+authors = ["James Chen <mrjameschen03@gmail.com>"]
+
+[deps]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
+Primes = "27ebfcd6-29c5-5fa9-bf4b-fb8fc14df3ae"
+
+[compat]
+LinearAlgebra = "1.12.0"
+Plots = "1.41.6"
+Primes = "0.5.7"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
