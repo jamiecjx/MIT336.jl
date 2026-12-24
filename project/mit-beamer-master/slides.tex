@@ -1,0 +1,422 @@
+\documentclass[9pt]{beamer}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{amsfonts} % fonts like \bb{R} among others
+\usepackage{subfig}
+\usepackage{float} % i hate images
+\usepackage{amsthm} % used for writing lemmas/theorems/etc
+\usepackage{tikz} % for visual tools
+\usetikzlibrary{decorations.pathreplacing}
+\usepackage{tabularx}
+\usepackage{appendix}
+\usepackage{xcolor}
+\usepackage{quiver}
+\usepackage{array}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{derivative}
+%\documentclass[handout,t]{beamer}
+
+% \usepackage{pgfpages}
+% \pgfpagesuselayout{4 on 1}[letterpaper,landscape,border shrink=5mm]
+
+\usepackage{amsmath,amssymb,enumerate,calc,color,ifthen,capt-of}
+
+\usepackage{hyperref}
+
+\input{../preamble}
+
+\usetheme{Berlin}
+\usecolortheme{mit}
+
+\title{Quasimatrices and continuum Krylov methods}
+\subtitle{18.336}
+\author{James Chen}
+\date{\today}
+% \pgfdeclareimage[height=0.5cm]{mit-logo}{mit-logo.pdf}
+% \logo{\pgfuseimage{mit-logo}\hspace*{0.3cm}}
+
+% \AtBeginSection[]
+% {
+%   \begin{frame}<beamer>
+%     \frametitle{Outline}
+%     \tableofcontents[currentsection]
+%   \end{frame}
+% }
+% \beamerdefaultoverlayspecification{<+->}
+% -----------------------------------------------------------------------------
+\begin{document}
+% -----------------------------------------------------------------------------
+
+\frame{\titlepage}
+
+\section[Outline]{}
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+% -----------------------------------------------------------------------------
+
+\section{Quasilinear algebra}
+
+
+
+\begin{frame}{Quasivectors}
+    A (finite dimensional) vector $v \in \R^d$ can be indexed like $v_1,\dots,v_d$ and has axes $1:d$
+    \begin{definition}
+        A \textit{Quasivector} is a vector with no restrictions on the index set $\mc{I}$ i.e. we can index $v_i$ for all $i \in \mc{I}$
+    \end{definition}
+    \begin{itemize}
+        \item A sequence $a_n \in \ell^2(\Nat)$ is a quasivector with index set $\Nat$
+        \item A smooth function $f:[-1,1] \to \R$ is a quasivector with index set $[-1,1]$. Indexing is equivalent to calling the function e.g. $f_{0.1} = f(0.1)$
+    \end{itemize}
+\end{frame}
+\begin{frame}{Implentation of quasivectors}
+    Cannot store vectors with infinite numbers of entries on a computer\dots
+    \begin{itemize}
+        \item Sequence $a_n$ which converges to $0$ rapidly e.g. exponentially fast, truncate infinite vector when $a_k$ is below machine epsilon
+
+        \item Smooth function $f$ on $[-1,1]$: expand in basis of Chebyshev $T$ polynomials
+        \begin{equation*}
+            f(x) = \sum_{k=0}^\infty f_k T_k(x)
+        \end{equation*}
+        \color{red}{$f$ is smooth $\implies$ $f_k$ is a rapidly decaying sequence e.g. superalgebraic}
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quasimatrices}
+    \begin{definition}
+        A $\mc{I}$ by $\mc{J}$ \textit{Quasimatrix} is a linear operator $L$ which maps quasivectors with $\mc{J}$ indices to $\mc{I}$ indices
+    \end{definition}
+    \begin{itemize}
+        \item Any linear differential operator with non constant coefficients e.g. $(Lf)(x) = a(x) f'(x)$
+        \item Integration $f \to g$ where $(Rg)(x) = \int_{-1}^{x} f(s) \dd s$
+    \end{itemize}
+
+    \vspace{0.5em}
+    \centering
+    \begin{tikzpicture}[scale=0.9, every node/.style={font=\small}]
+        % Matrix L with brackets
+        \draw[thick] (0.2,0) -- (0,0) -- (0,2.5) -- (0.2,2.5);
+        \draw[thick] (2.3,0) -- (2.5,0) -- (2.5,2.5) -- (2.3,2.5);
+        \node at (1.25,1.25) {\Huge $L$};
+        % I label on left
+        \draw[decorate,decoration={brace,amplitude=5pt}] (-0.35,0) -- (-0.35,2.5)
+            node[midway,left=7pt] {$\mc{I}$};
+        % J label on top
+        \draw[decorate,decoration={brace,amplitude=5pt}] (0,2.75) -- (2.5,2.75)
+            node[midway,above=5pt] {$\mc{J}$};
+
+        % Vector f with J indices
+        \draw[thick] (3.4,0) -- (3.2,0) -- (3.2,2.5) -- (3.4,2.5);
+        \draw[thick] (3.7,0) -- (3.9,0) -- (3.9,2.5) -- (3.7,2.5);
+        \node at (3.55,1.25) {$f$};
+        \draw[decorate,decoration={brace,amplitude=5pt,mirror}] (4.05,0) -- (4.05,2.5)
+            node[midway,right=7pt] {$\mc{J}$};
+
+        % Equals sign
+        \node at (5.2,1.25) {\Large $=$};
+
+        % Vector Lf with I indices
+        \draw[thick] (6.0,0) -- (5.8,0) -- (5.8,2.5) -- (6.0,2.5);
+        \draw[thick] (6.5,0) -- (6.7,0) -- (6.7,2.5) -- (6.5,2.5);
+        \node at (6.25,1.25) {$Lf$};
+        \draw[decorate,decoration={brace,amplitude=5pt,mirror}] (6.85,0) -- (6.85,2.5)
+            node[midway,right=7pt] {$\mc{I}$};
+    \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Implentation of quasimatrices}
+    $[-1,1] \times [-1,1]$ quasimatrix $L$ is applied to quasivectors by describing its action on the \textbf{basis} functions i.e. Chebyshev polynomials
+    \vspace{0.5em}
+
+    \pause
+    \textbf{Differentiation:} $T_n'(x) = n\, U_{n-1}(x)$, so if $f = \sum_k f_k T_k$ then
+    \begin{equation*}
+        f'(x) = \sum_{k = 1}^\infty k\, f_k\, U_{k-1}(x)
+    \end{equation*}
+    Convert back to $T$ coefficients via solving (infinite) banded system
+    \pause
+
+    \textbf{Indefinite integration:} For $j \geq 2$,
+    \begin{equation*}
+        \int_{-1}^x T_j(s) \dd s = \frac 12 \left( \frac{T_{j+1}(x) - (-1)^{j+1}}{j+1} - \frac{T_{j-1}(x) - (-1)^{j-1}}{j-1} \right)
+    \end{equation*}
+    with $\int_{-1}^x T_0 \dd s = T_1(x) + 1$ and $\int_{-1}^x T_1 \dd s = \frac 14 \left(T_2(x) - T_0(x)\right)$
+\end{frame}
+
+\section{Quasimatrix method philosophy}
+\begin{frame}{Pipeline for typical solvers}
+    \centering
+    \includegraphics[width=0.99\textwidth]{image copy.png}
+    \pause
+    \textbf{Potential issues}
+    \begin{itemize}
+        \item Discretisation may not preserve structure of $L$ e.g. positive definiteness may be lost
+        \item Discretisation may produce ill conditioned or dense linear systems, even if original problem is well-posed
+        \item Appropriate number of collocation points/modes $p$ not known in advance, adaptive resolution is non trivial
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Quasimatrix solvers}
+    \centering
+    \includegraphics[width=0.99\textwidth]{image copy 2.png}
+    Apply iterative methods directly to $Lu = f$, where $f$ is a quasivector and $L$ is a quasimatrix.
+    \pause
+    \begin{itemize}
+        \item Preserves structure of $L$ and better conditioned
+        \item Resolves to machine precision automatically due to adaptive truncations
+    \end{itemize}
+\end{frame}
+
+
+
+\section{Continuous Conjugate Gradient}
+\begin{frame}{Positive definite BVP and CG}
+    Goal: find $u \in H_0^1([-1,1])$ such that 
+    \begin{align*}
+        Lu &= f \qquad \qquad u(\pm 1) = 0 \\
+        (Lu)(x) &:= -(a(x) u'(x))' + c(x) u(x)  
+    \end{align*}
+    where $a(x), c(x) > 0$ and $f:[-1,1] \to \R$ is smooth.
+
+    \textcolor{red}{LHS operator $L$ is \textit{positive definite}, special structure is present.}
+
+    \vfill
+    \begin{algorithm}[H]
+        \small
+    \caption{Conjugate Gradient, naively applied to $\infty$-dimensions}
+    \begin{algorithmic}[1]
+        \State $u_0 \gets 0$, \quad $r_0 \gets f$, \quad $p_0 \gets f$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{p_k}{L p_k}$
+            \State $u_{k+1} \gets u_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k L p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor
+    \end{algorithmic}
+    \end{algorithm}
+\end{frame}
+
+
+
+\begin{frame}{Issue 1: unboundedness of $L$}
+    $L$ is differential operator which is \textit{unbounded} i.e. has condition number $\infty$, resulting in poor convergence.
+
+    {\only<1>{\color{white}}\only<2->{\color{blue}}%
+    Consider preconditioned CG solving $R^*LRv = R^*f$, for our problem choose
+    \begin{equation*}
+        Rg(x) = \int_{-1}^x g(s) \dd s
+    \end{equation*}}
+
+    {\only<1>{\color{white}}\only<2->{\color{red}}%
+    $R^* L R$ is bounded and well conditioned now}
+    \vfill
+    \only<1>{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Conjugate Gradient, naively applied to $\infty$-dimensions}
+    \begin{algorithmic}[1]
+        \State $u_0 \gets 0$, \quad $r_0 \gets f$, \quad $p_0 \gets f$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{p_k}{L p_k}$
+            \State $u_{k+1} \gets u_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k L p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad \textcolor{white}{$u_k = R v_k$}
+    \end{algorithmic}
+    \end{algorithm}}%
+    \only<2->{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Preconditioned CG solving \textcolor{red}{$R^* L R v = R^* f$}}
+    \begin{algorithmic}[1]
+        \State \textcolor{red}{$v_0$} $\gets 0$, \quad $r_0 \gets$ \textcolor{red}{$R^* f$}, \quad $p_0 \gets$ \textcolor{red}{$R^* f$}
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{\textcolor{red}{R} p_k}{L \textcolor{red}{R}\, p_k}$
+            \State \textcolor{red}{$v_{k+1}$} $\gets$ \textcolor{red}{$v_k$} $+\, \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k \textcolor{red}{R^*} L \textcolor{red}{R}\, p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad \textcolor{red}{$u_k = R v_k$}
+    \end{algorithmic}
+    \end{algorithm}}%
+\end{frame}
+
+\begin{frame}{Issue 2: Krylov subspace need not satisfy BCs}
+    Even if $R^* f$ satisfies the boundary conditions (zero mean), applying $R^* L R$ does not preserve this — so $\spanv\set{R^*f, R^*LR\, R^*f, \dots}$ drifts off the BC-satisfying subspace.
+
+    {\only<1>{\color{white}}\only<2->{\color{blue}}%
+    Define (orthogonal) projection $\Pi$ onto the subspace of functions satisfying the BCs (mean-$0$ functions, after the $R$ change of variable)}
+
+    {\only<1>{\color{white}}\only<2->{\color{red}}%
+    $\Pi^* R^* L R\, \Pi$ keeps every iterate inside the BC-satisfying subspace}
+    \vfill
+    \only<1>{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Preconditioned CG solving $R^* L R v = R^* f$}
+    \begin{algorithmic}[1]
+        \State $v_0 \gets 0$, \quad $r_0 \gets R^* f$, \quad $p_0 \gets R^* f$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{R p_k}{L R\, p_k}$
+            \State $v_{k+1} \gets v_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k R^* L R\, p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad $u_k = R v_k$
+    \end{algorithmic}
+    \end{algorithm}}%
+    \only<2->{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Projected preconditioned CG solving $R^* L R v =R^* f$}
+    \begin{algorithmic}[1]
+        \State $v_0 \gets 0$, \quad $r_0 \gets R^* f$, \quad $p_0 \gets R^* f$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{R p_k}{L R\, p_k}$
+            \State $v_{k+1} \gets v_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k \textcolor{red}{\Pi^*} R^* L R\,\textcolor{red}{\Pi} p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad $u_k = R v_k$
+    \end{algorithmic}
+    \end{algorithm}}%
+\end{frame}
+
+% \begin{frame}{Conjugate Gradient (CG) and Krylov Subspaces}
+
+    
+%     \vspace{0.5em}
+
+%     Naive Krylov subspace:
+% \begin{equation*}
+%     \spanv \set{f, Lf, \dots, L^{k-1} f}
+% \end{equation*}
+% \begin{itemize}
+%     \item $L$ is typically unbounded: poor convergence
+%     \item $Lf$ or even $f$, and hence the Krylov subspace, may not satisfy the BCs
+%     \item Krylov subspace may terminate early e.g. $L = \Delta$ and $f$ is polynomial
+% \end{itemize}
+% \end{frame}
+
+
+\begin{frame}{Issue 3: $R^* f$ need not satisfy the BCs}
+    In general $R^* f$ does not satisfy the BCs i.e. $R^* f$ does not necessarily have zero mean.
+
+    {\only<1>{\color{white}}\only<2->{\color{blue}}%
+    Decompose $v = v_1 + v_2$, where $v_2$ is any function satisfying
+    \begin{equation*}
+        R R^* L R\, v_2 (\pm 1) = R R^* f (\pm 1),
+    \end{equation*}
+    and solve for $v_1$ using the corrected RHS $g = f - L R v_2$.}
+
+    {\only<1>{\color{white}}\only<2->{\color{red}}%
+    $R^* g$ now satisfies the boundary conditions}
+    \vfill
+    \only<1>{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Projected preconditioned CG solving $R^* L R\, v = R^* f$}
+    \begin{algorithmic}[1]
+        \State $v_0 \gets 0$, \quad $r_0 \gets R^* f$, \quad $p_0 \gets R^* f$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{R p_k}{L R\, p_k}$
+            \State $v_{k+1} \gets v_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k \Pi^* R^* L R\, p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad $u_k = R v_k$
+    \end{algorithmic}
+    \end{algorithm}}%
+    \only<2->{%
+    \begin{algorithm}[H]
+        \small
+    \caption{Continuous CG solving $R^* L R\, v_1 = R^*$\textcolor{red}{$g$}}
+    \begin{algorithmic}[1]
+        \State $v_0 \gets 0$, \quad $r_0 \gets R^* \textcolor{red}{g}$, \quad $p_0 \gets R^* \textcolor{red}{g}$
+        \For{$k = 0, 1, 2, \dots$}
+            \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{R p_k}{L R\, p_k}$
+            \State $v_{k+1} \gets v_k + \alpha_k p_k$
+            \State $r_{k+1} \gets r_k - \alpha_k \Pi^* R^* L R\, p_k$
+            \State $\beta_k \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+            \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+        \EndFor \quad $u_k = R (v_k + \textcolor{red}{v_2})$
+    \end{algorithmic}
+    \end{algorithm}}%
+\end{frame}
+
+
+\section{Numerical examples and benchmarking}
+
+\begin{frame}{Oscillatory example problem}
+    Find $u \in H_0^1([-1,1])$ such that 
+    \begin{equation*}
+        -u''(x) + (\sin(163x) + 1 + e^x) u(x) = \omega \sin(\omega x) \qquad u(\pm 1) = 0
+    \end{equation*}
+    \centering
+    \includegraphics[width=0.48\textwidth]{../thing1.pdf}\hfill
+    \includegraphics[width=0.48\textwidth]{../thing11.pdf}
+
+    \textcolor{red}{NCCs and RHS are oscillatory and require many Chebyshev polynomials to resolve to machine precision}
+\end{frame}
+
+\begin{frame}{Residual norms}
+    Convergence rate similar to regular CG ($\kappa$ is condition number of $R^* L R$ restricted to image of $\Pi$\dots)
+    \begin{equation*}
+        \norm{u - u_k}_L \leq 2 \left(\frac{\sqrt{\kappa} - 1 }{\sqrt{\kappa} + 1}\right)^k \norm{u}_L \leq 2 \left(\frac{\sqrt{\kappa} - 1 }{\sqrt{\kappa} + 1}\right)^k \norm{u}^{\frac 12} \norm{f}^{\frac 12}
+    \end{equation*}
+    \centering
+    \includegraphics[width=0.55\textwidth]{../thing2.pdf}
+\end{frame}
+
+\begin{frame}{Benchmark timings against 1D Ultraspherical Spectral method}
+    \small
+    Timing of Continuous CG compared to the 1D Ultraspherical spectral method with adaptive selection of $p$ to resolve to machine precision. USM uses an $O(pm)$
+    almost-banded solver where $m$ is the bandwidth.
+    \vspace{0.5em}
+
+    \begin{center}
+    \begin{tabular}{r|rr|r|r}
+        \toprule
+        $\omega$ & CG (s) & USM (s) & $p_{\text{USM}}$ & $\norm{u_{\text{CG}} - u_{\text{USM}}}$ \\
+        \midrule
+        100  & 0.204 & 0.143 & 512  & $2.1 \times 10^{-14}$ \\
+        500  & 0.396 & 0.719 & 1024 & $2.1 \times 10^{-14}$ \\
+        1000 & 0.861 & 2.697 & 2048 & $4.0 \times 10^{-14}$ \\
+        2000 & 2.225 & 6.879 & 4096 & $2.0 \times 10^{-13}$ \\
+        \bottomrule
+    \end{tabular}
+    \end{center}
+    \pause
+    \vspace{0.5em}
+
+
+
+    CG solver scales \textit{sub-linearly} due to iteration count being \textcolor{red}{independent} of the RHS: additional time only due to increasing number of modes required.
+
+    USM suffers due to $O(mp)$ time and $m$ (bandwidth) being large.
+\end{frame}
+
+\begin{frame}{Generalisations}
+    \begin{itemize}
+        \item Can be extended to 2D BVPs using adaptive square trunctations of Chebyshev coefficients, much more expensive however and not competitive
+        \item Can relax condition on $L$ to self adjoint (MINRES) or general differential operators (GMRES) with continuous analogues.
+        \item Can deal with piecewise smooth problems: concatenate our quasivectors
+    \end{itemize}
+    \vfill
+    \textbf{References:}
+
+    {\scriptsize
+    M.\,A.~Gilles and A.~Townsend, \emph{Continuous analogues of Krylov methods
+    for differential operators}, arXiv:1803.11049, 2018.
+    \par\smallskip
+    Code primarily using the Julia packages \texttt{ClassicalOrthogonalPolynomials.jl} and \texttt{ContinuumArrays.jl}.
+    \par\smallskip
+    \texttt{Chebfun} (Driscoll, Hale, Trefethen et al., MATLAB) is the main implementation of quasimatrices.
+    \par}
+\end{frame}
+
+\end{document}

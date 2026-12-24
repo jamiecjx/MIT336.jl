@@ -1,0 +1,72 @@
+% Shared preamble: custom commands and macros.
+% Usage: \input{../preamble} from the report or slides directory.
+% Each document is responsible for loading its own packages (amsmath, amssymb, amsfonts, etc.)
+
+\let\amssymbboxplus\boxplus
+\let\amssymbboxminus\boxminus
+\renewcommand{\boxplus}{\mathbin{\mathop\amssymbboxplus}}
+
+\newcommand{\supp}{\mathrm{supp}\,}
+\newcommand{\re}{\mathrm{Re}}
+\newcommand{\im}{\mathrm{Im}}
+\newcommand{\R}{\bb{R}}
+\newcommand{\K}{\bb{K}}
+\newcommand{\Z}{\bb{Z}}
+\newcommand{\C}{\bb{C}}
+\newcommand{\mcd}{\mathcal{D}}
+\newcommand{\mce}{\mathcal{E}}
+\newcommand{\mcs}{\mathcal{S}}
+\newcommand{\p}{\varphi}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\D}{\bb{D}}
+\newcommand{\E}{\bb{E}}
+\newcommand{\Nat}{\bb{N}}
+\newcommand{\del}{\partial}
+\newcommand{\Ccinf}{C^\infty_c}
+\newcommand{\set}[1]{\left\{#1\right\}}
+\newcommand{\ip}[2]{\langle #1, #2 \rangle}
+\newcommand{\ie}{\textit{i.e.} }
+\newcommand{\eg}{\textit{e.g.} }
+\newcommand{\eps}{\varepsilon}
+\newcommand{\mc}[1]{\mathcal{#1}}
+\newcommand{\bb}[1]{\mathbb{#1}}
+
+\newcommand{\weak}{\overset{w}{\rightarrow}}
+\newcommand{\weaks}{\overset{w^*}{\rightarrow}}
+\newcommand{\asto}{\overset{\mathrm{a.s.}}{\rightarrow}}
+\newcommand{\extr}{\operatorname{Ext}}
+\newcommand{\conv}{\operatorname{conv}}
+\newcommand{\spanv}{\operatorname{span}}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\I}{\mathrm{i}} % imaginary i
+\renewcommand{\Pr}{\operatorname{\bb{P}}}
+
+\newcommand{\norm}[1]{\left\Vert #1 \right\Vert}
+\newcommand{\snorm}[1]{\left|#1 \right|}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\spectrum}{\operatorname{Sp}}
+\newcommand{\closure}{\operatorname{Cl}}
+\newcommand{\ess}{\operatorname{ess}}
+\newcommand{\dist}{\operatorname{dist}}
+\newcommand{\intr}{\operatorname{int}}
+
+% Dashed/double-dashed integral signs
+\def\Xint#1{\mathchoice
+   {\XXint\displaystyle\textstyle{#1}}%
+   {\XXint\textstyle\scriptstyle{#1 }}%
+   {\XXint\scriptstyle\scriptscriptstyle{#1}}%
+   {\XXint\scriptscriptstyle\scriptscriptstyle{#1}}%
+   \!\int}
+\def\XXint#1#2#3{{\setbox0=\hbox{$#1{#2#3}{\int}$}
+     \vcenter{\hbox{$#2#3$}}\kern-.5\wd0}}
+\def\ddashint{\Xint=}
+\def\dashint{\Xint-}
+
+% \newtheorem{theorem}{Theorem}[section]
+% \newtheorem{proposition}[theorem]{Proposition}
+% \newtheorem{lemma}[theorem]{Lemma}
+% \newtheorem{corollary}[theorem]{Corollary}
+% \theoremstyle{definition}
+% \newtheorem{definition}[theorem]{Definition}
+% \theoremstyle{remark}
+% \newtheorem{remark}[theorem]{Remark}

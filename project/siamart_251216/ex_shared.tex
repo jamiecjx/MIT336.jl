@@ -1,0 +1,59 @@
+% SIAM Shared Information Template
+% This is information that is shared between the main document and any
+% supplement. If no supplement is required, then this information can
+% be included directly in the main document.
+
+
+% Packages and macros go here
+\usepackage{lipsum}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{epstopdf}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{decorations.pathreplacing}
+\ifpdf
+  \DeclareGraphicsExtensions{.eps,.pdf,.png,.jpg}
+\else
+  \DeclareGraphicsExtensions{.eps}
+\fi
+
+% Shared macros (\R, \bb, \mc, \dd, \ip, \norm, \set, \spanv, \diag, ...)
+\input{../preamble}
+
+% Add a serial/Oxford comma by default.
+\newcommand{\creflastconjunction}{, and~}
+
+% Used for creating new theorem and remark environments
+\newsiamremark{remark}{Remark}
+\newsiamremark{hypothesis}{Hypothesis}
+\crefname{hypothesis}{Hypothesis}{Hypotheses}
+\newsiamthm{claim}{Claim}
+\newsiamremark{fact}{Fact}
+\crefname{fact}{Fact}{Facts}
+\newsiamremark{example}{Example}
+\crefname{example}{Example}{Examples}
+
+% Sets running headers as well as PDF title and authors
+\headers{Quasimatrices and continuum Krylov methods}{James Chen}
+
+% Title. If the supplement option is on, then "Supplementary Material"
+% is automatically inserted before the title.
+\title{Quasimatrix Krylov methods\thanks{18.336 final project report, Spring 2026.}}
+
+% Authors: full names plus addresses.
+\author{James Chen\thanks{ 
+  (\email{jchen163@mit.edu}).}
+}
+
+\usepackage{amsopn}
+
+
+%%% Local Variables:
+%%% mode:latex
+%%% TeX-master: "main"
+%%% End:

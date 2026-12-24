@@ -1,0 +1,617 @@
+% SIAM Article Template
+\documentclass[review,hidelinks,onefignum,onetabnum]{siamart251216}
+
+% Information that is shared between the article and the supplement
+% (title and author information, macros, packages, etc.) goes into
+% ex_shared.tex. ex_shared.tex also pulls in ../preamble.tex which
+% defines all of the personal math macros (\R, \bb, \mc, \dd, \ip,
+% \norm, \set, \spanv, \diag, ...).
+
+\input{ex_shared}
+
+% Optional PDF information
+\ifpdf
+\hypersetup{
+  pdftitle={Quasimatrices and Continuum Krylov methods},
+  pdfauthor={James Chen 18.336 Final Project}
+}
+\fi
+
+% The next statement enables references to information in the
+% supplement. See the xr-hyperref package for details.
+
+\externaldocument[][nocite]{ex_supplement}
+
+\begin{document}
+
+\maketitle
+
+% REQUIRED
+\begin{abstract}
+    Quasimatrices are analogues of matrices in linear algebra where the axes are arbitrary: in particular they can be infinite. In this way, differential operators can be thought of as quasimatrices and functions as quasivectors. When a fast operator-function application function is available, analogues of Krylov subspace methods can be developed to solve 1D boundary value problems to machine precision very quickly. This report describes quasimatrices and quasivectors and their implementation, as well as the continuous Krylov subspace methods.
+\end{abstract}
+
+% REQUIRED
+\begin{keywords}
+quasimatrices, Krylov subspace methods, conjugate gradient, Chebyshev expansions, spectral methods, boundary value problems
+\end{keywords}
+
+% REQUIRED
+% \begin{MSCcodes}
+% 65F10, 65N35, 65L10
+% \end{MSCcodes}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+% TODO: motivate the problem.
+% - Why solve 1D BVPs with operator-level methods rather than discretise-then-solve?
+% - Brief tour of related work: Chebfun (Driscoll, Hale, Trefethen), Olver--Townsend ultraspherical spectral method, Gilles--Townsend continuous Krylov.
+% - Contributions of this report.
+Many problems in PDEs involve solving an equation of the form $Lu = f$ where $L$ is a linear differential operator whilst $u$ and $f$ lie in the appropriate function spaces. In essence, this is an infinite dimensional analogue of solving the equation $Ax = b$ where $A$ is a matrix in $\R^{n \times n}$ and $x$ and $b$ are vectors in $\R^n$. Quasimatrices are a way of thinking about infinite dimensional linear algebra in the same way as finite dimensions, and one can pass many of the classical finite dimensional algorithms to infinite dimensional versions with the appropriate modifications.
+
+The typical pipeline for solving PDEs involves discretising the system $Lu = f$ into a finite dimensional system $Ax = b$ such as by solving for the first $n$ modes or on $n$ collocation points. This system is then solved (using the appropriate numerical linear algebra routine) to obtain an approximate solution. However such discretisations can introduce issues not present in the original problem. For example, the discretisation may destroy the structure of $L$ e.g. $L$ is Hermitian or positive definite, whilst $A$ is not, introduce dense matrices, or introduce ill conditioning. Quasimatrix methods avoid discretising the operator $L$ by instead solving $Lu = f$ whilst still in the function space, by utilising iterative algorithms inspired from the finite dimensional counterparts. Most importantly, matrix-free algorithms such as Krylov subspace methods are appealing in infinite dimensions when a fast method to apply a differential operator $L$ is available.
+% This carries several advantages: typical solvers of PDEs move out of the function space by discretising the system $Lu = f$ into some finite dimensional matrix problem, which can destroy the structure of $L$ or introduce ill-conditioning, whilst quasimatrix methods never discretise $L$ and directly solve $Lu =f$ whilst still inside the (infinite dimensional) function space.
+
+The report is organised as follows. \Cref{sec:quasilinalg} introduces
+quasivectors and quasimatrices and their (truncated) finite-dimensional representation in a Chebyshev basis, which allows one to do computations in an infinite dimensional function space which otherwise seems impossible to implement on a (finite) computer.
+% \Cref{sec:philosophy} contrasts
+% the standard ``discretise-then-solve'' pipeline with operator-level
+% solvers. 
+\Cref{sec:ccg} derives a continuous conjugate gradient (CG)
+algorithm and discusses the modifications from classical finite dimensional CG. \Cref{sec:experiments} reports numerical
+results and benchmarks against the ultraspherical spectral method, as well as solving eigenvalue problems and coupling with timestepping for nonlinear equations.
+Lastly, \Cref{sec:generalisations} discusses extensions of continuous Krylov methods along with their limitations and concludes.
+
+% =====================================================================
+\section{Quasilinear algebra}
+\label{sec:quasilinalg}
+
+In this section we describe quasivectors and quasimatrices, which are
+generalisations of their finite-dimensional counterparts. A
+finite-dimensional vector $v \in \R^d$ is indexed by $1, \dots, d$; we
+relax this restriction.
+
+\begin{definition}
+A \emph{quasivector} is a vector with no restriction on the index set
+$\mc{I}$, i.e.\ we can index $v_i$ for all $i \in \mc{I}$.
+\end{definition}
+
+\begin{example}\label{ex:quasivec}
+A sequence $a_n \in \ell^2(\Nat)$ is a quasivector with index set
+$\Nat$. A smooth function $f : [-1,1] \to \R$ is a quasivector with index set
+$[-1,1]$; indexing into $f$ is defined as function evaluation, for example $f_{0.1} = f(0.1)$.
+\end{example}
+
+\begin{definition}
+A $\mc{I}$-by-$\mc{J}$ \emph{quasimatrix} is a linear operator $L$
+mapping quasivectors with $\mc{J}$ indices to quasivectors with $\mc{I}$
+indices.
+\end{definition}
+
+\begin{example}\label{ex:quasimat}
+Two prototypical $[-1,1]$-by-$[-1,1]$ quasimatrices:
+\begin{itemize}
+    \item Any linear differential operator with non-constant
+    coefficients is a quasimatrix. In full generality, for an order-$n$
+    operator,
+    \begin{equation*}
+        (Lf)(x) = \sum_{k=0}^{n} a_k(x)\, f^{(k)}(x)
+                = a_n(x) f^{(n)}(x) + \cdots + a_1(x) f'(x) + a_0(x) f(x),
+    \end{equation*}
+    where the coefficients $a_0, \dots, a_n$ are themselves
+    quasivectors on $[-1,1]$, creates a quasimatrix $L$.
+    \item The indefinite-integration operator $R$, defined as
+    \begin{equation*}
+        Rf(x) = \int_{-1}^x f(s)\dd s.
+    \end{equation*}
+    We shall see in Subsection \ref{subsec:operator_preconditioning} that $R$ also plays the role of
+    a natural preconditioner for second-order self-adjoint BVPs.
+\end{itemize}
+\end{example}
+In finite dimensions, matrix-vector products only make sense when the dimensions of the axes are compatible i.e. the length of the row of the matrix is the same as the length of the vector. We see here that the same intuition holds: the action of a quasimatrix on a quasivector is just the familiar matrix-vector product, with the row/column index sets
+replaced by $\mc{I}$ and $\mc{J}$:
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[scale=0.9, every node/.style={font=\small}]
+    % Matrix L with brackets
+    \draw[thick] (0.2,0) -- (0,0) -- (0,2.5) -- (0.2,2.5);
+    \draw[thick] (2.3,0) -- (2.5,0) -- (2.5,2.5) -- (2.3,2.5);
+    \node at (1.25,1.25) {\Huge $L$};
+    % I label on left
+    \draw[decorate,decoration={brace,amplitude=5pt}] (-0.35,0) -- (-0.35,2.5)
+        node[midway,left=7pt] {$\mc{I}$};
+    % J label on top
+    \draw[decorate,decoration={brace,amplitude=5pt}] (0,2.75) -- (2.5,2.75)
+        node[midway,above=5pt] {$\mc{J}$};
+
+    % Vector f with J indices
+    \draw[thick] (3.4,0) -- (3.2,0) -- (3.2,2.5) -- (3.4,2.5);
+    \draw[thick] (3.7,0) -- (3.9,0) -- (3.9,2.5) -- (3.7,2.5);
+    \node at (3.55,1.25) {$f$};
+    \draw[decorate,decoration={brace,amplitude=5pt,mirror}] (4.05,0) -- (4.05,2.5)
+        node[midway,right=7pt] {$\mc{J}$};
+
+    % Equals sign
+    \node at (5.2,1.25) {\Large $=$};
+
+    % Vector Lf with I indices
+    \draw[thick] (6.0,0) -- (5.8,0) -- (5.8,2.5) -- (6.0,2.5);
+    \draw[thick] (6.5,0) -- (6.7,0) -- (6.7,2.5) -- (6.5,2.5);
+    \node at (6.25,1.25) {$Lf$};
+    \draw[decorate,decoration={brace,amplitude=5pt,mirror}] (6.85,0) -- (6.85,2.5)
+        node[midway,right=7pt] {$\mc{I}$};
+  \end{tikzpicture}
+  \caption{An $\mc{I}$-by-$\mc{J}$ quasimatrix $L$ acting on a
+  quasivector $f$ indexed by $\mc{J}$ produces a quasivector $Lf$
+  indexed by $\mc{I}$.}
+  \label{fig:quasimat-product}
+\end{figure}
+\subsection{Implementation}
+\label{sec:impl}
+
+Neither a quasivector nor a quasimatrix can be stored exactly when its
+index set is infinite. Both are represented through a basis set of function, the Chebyshev
+polynomials of the first kind with the hope that the coefficients decay rapidly. Throughout, we write $e_{\mathrm{m}}$ for machine epsilon.
+
+\paragraph{Sequences}
+A sequence quasivector $a_n$ that decays rapidly (for example,
+exponentially) can be stored as just the finitely many entries
+that exceed machine precision: drop every $a_k$ with
+$|a_k| < e_{\mathrm{m}}$ and store only the leading non-zero (modulo
+$e_{\mathrm{m}}$) prefix as a traditional vector.
+
+\paragraph{Smooth functions}
+By expanding a smooth $f$ on $[-1,1]$ in the Chebyshev basis,
+\begin{equation}\label{eq:cheb-expansion}
+    f(x) = \sum_{k=0}^{\infty} f_k T_k(x),
+\end{equation}
+the smooth-function case reduces to the sequence case for the
+coefficients $f_k$. Smoothness of $f$ implies superalgebraic decay of
+$f_k$, so the same rule applies: truncate \cref{eq:cheb-expansion} at
+the first $k$ with $|f_k| < e_{\mathrm{m}}$ to obtain a representation
+accurate to machine precision.
+
+\paragraph{Quasimatrices}
+A $[-1,1]\times[-1,1]$ quasimatrix $L$ is implemented by describing
+its action on the basis functions. We give three prototypical
+examples.
+\begin{itemize}
+    \item \emph{Differentiation.} Using $T_n'(x) = n\, U_{n-1}(x)$, if
+    $f = \sum_k f_k T_k$ then
+    \begin{equation}\label{eq:cheb-diff}
+        f'(x) = \sum_{k=1}^{\infty} k\, f_k\, U_{k-1}(x).
+    \end{equation}
+    The output is in the $U$ (second-kind) basis; converting back to
+    the $T$ basis amounts to solving an (infinite) banded system.
+    Higher-order derivatives use the same process via the
+    ultraspherical polynomials, which can also be converted back into
+    the $T$ basis using banded systems (these conversion matrices are
+    commonly denoted $S_0, S_1, \dots$ and arise in the ultraspherical
+    spectral method \cite{OlTo13}).
+
+    \item \emph{Indefinite integration.} For $j \geq 2$,
+    \begin{equation}\label{eq:cheb-int}
+        \int_{-1}^x T_j(s)\dd s
+        = \frac{1}{2}\left(
+            \frac{T_{j+1}(x) - (-1)^{j+1}}{j+1}
+          - \frac{T_{j-1}(x) - (-1)^{j-1}}{j-1}\right),
+    \end{equation}
+    together with $\int_{-1}^x T_0\dd s = T_1(x) + 1$ and
+    $\int_{-1}^x T_1\dd s = \frac14(T_2(x) - T_0(x))$.
+
+    \item \emph{Pointwise multiplication.} For two quasivectors
+    $f = \sum_m f_m T_m$ and $g = \sum_n g_n T_n$, the identity
+    identity
+    $T_m(x) T_n(x) = \frac{1}{2}\bigl(T_{m+n}(x) + T_{|m-n|}(x)\bigr)$
+    gives
+    \begin{equation}\label{eq:cheb-prod}
+        (fg)(x) = \sum_{k=0}^{\infty} h_k T_k(x),
+        \qquad
+        h_k = \frac{1}{2}\!\sum_{m+n=k} f_m g_n + \frac{1}{2}\!\sum_{|m-n|=k} f_m g_n.
+    \end{equation}
+    The first sum is a discrete convolution of $f_k$ with
+    $g_k$ and the second is a correlation; in particular, if
+    $f_k$ and $g_k$ have supports of size $N$ and $M$
+    respectively, then $h_k$ has support of size at most
+    $N + M - 1$.
+\end{itemize}
+
+\subsection{Re-truncation after each application}
+Whenever a quasimatrix is applied to a quasivector, the resulting
+coefficient (or sequence) representation is immediately re-truncated
+below $e_{\mathrm{m}}$.
+
+This is essential for two reasons. First,
+without truncation the support of the representation grows monotonically
+with each operator application: differentiation can shift modes so naive
+accumulation rapidly causes the stored vector to overflow memory. This
+is especially prevalent in pointwise multiplication of quasivectors,
+where, as \cref{eq:cheb-prod} shows, the support of the product is typically the
+sum of the supports of the two inputs. Without re-truncation, repeated multiplication would increase the number of modes in the stored quasivectors without bound.
+
+Second, retaining sub-$e_{\mathrm{m}}$ entries adds nothing to the
+accuracy of the result but inflates the cost of every subsequent
+inner product, basis conversion, or operator application; truncation
+keeps the per-iteration work proportional to the genuine resolution
+of the iterate.
+
+Plenty of heuristics exist for performing the truncation of a Chebyshev expansion at machine precision, see \cite{aurentztrefethen2017}. The implementation we use is provided by the Julia package \texttt{ContinuumArrays.jl} and \texttt{ClassicalOrthogonalPolynomials.jl}.
+
+% =====================================================================
+% \section{Quasimatrix solvers}
+% \label{sec:philosophy}
+% In this section we discuss the properties of quasimatrix solvers based on iterative methods. 
+% \subsection{The standard discretise-then-solve pipeline}
+
+% TODO: figure ``image copy.png'' from slides showing classical pipeline.
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=0.9\textwidth]{../mit-beamer-master/image\ copy.png}
+%   \caption{Classical pipeline: discretise the operator, then solve the resulting finite linear system.}
+%   \label{fig:classical-pipeline}
+% \end{figure}
+
+% Potential issues with this approach:
+% \begin{itemize}
+%     \item Discretisation may not preserve structure of $L$; for example, positive-definiteness can be lost.
+%     \item Discretisation may produce ill-conditioned or dense linear systems even when the original problem is well-posed.
+%     \item The appropriate number of collocation points / modes $p$ is not known in advance, and adaptive resolution is non-trivial.
+% \end{itemize}
+
+% \subsection{Quasimatrix solvers}
+
+% % TODO: figure ``image copy 2.png'' showing operator-level pipeline.
+
+% We instead apply iterative methods directly to $Lu = f$, where $f$ is
+% a quasivector and $L$ is a quasimatrix. Advantages:
+% \begin{itemize}
+%     \item The iteration preserves the structure of $L$ and the problem stays well-conditioned (modulo preconditioning).
+%     \item Resolution to machine precision is automatic via adaptive truncation of Chebyshev coefficients in each iterate.
+% \end{itemize}
+
+% =====================================================================
+\section{Continuous Conjugate Gradient}
+\label{sec:ccg}
+In this section we will consider the following boundary value problem of finding $u \in V_0 := H_0^1$ such that
+\begin{equation}\label{eq:bvp}
+    Lu = f,
+    \qquad u(\pm 1) = 0,
+    \qquad
+    (Lu)(x) := -\bigl(a(x) u'(x)\bigr)' + c(x) u(x),
+\end{equation}
+where $a(x) > 0, c(x) \geq 0$ on $[-1,1]$ and $a, c, f$ are all smooth. Here, we denote $V_0$ as the subspace of functions satisfying the boundary conditions, and $H_0^1$ denotes the Sobolev space $H^1 = \set{f \in L^2: f' \in L^2}$ restricted to the functions whose trace vanishes at the boundary: note that the trace is well defined since functions in $H^1$ are continuous and thus have well defined endpoint values. The operator $L$ then maps from $H_0^1 \cap H^2 \to L^2$.
+
+We can rewrite the problem \eqref{eq:bvp} in variational form by defining the bilinear form $B(u,v)$ as 
+\begin{align*}
+    B(u,v) = \int_{-1}^1 a(x) u'(x) v'(x) + c(x) u(x) v(x) \dd x \\
+    B(u,v) = \ip{f}{v} \qquad \forall v \in H_0^1 
+\end{align*}
+
+We note here that the operator $L$ is self-adjoint and one can verify that $\ip{f}{Lf}$ holds for all functions in $H^1$, hence $L$ is positive definite and the problem has some special structure which we will seek to exploit. In fact, we can write $B(u,v) = \ip{u}{Lv}$ and this defines an inner product when $L$ is positive definite.
+
+In finite dimensions, the standard method for solving $Ax = b$ when $A$ is positive definite is via the Conjugate Gradient method \cite[Chapter 11.3]{golubvanloan2013}. It is well known that for CG in finite dimensions when solving $Ax = b $ for a positive definite $A$, the iterates satisfy the exponential estimate 
+\begin{equation}
+    \label{eq:cg_estimate}
+    \norm{x - x_k}_A \leq 2 \left(
+        \frac{\sqrt{\kappa(A) - 1}}{\sqrt{\kappa(A)} + 1}
+    \right)^k \norm{x}_A
+\end{equation}
+where we note that by the positive definiteness of $A$, the functional $\norm{x}_{A} := \ip{x}{Ax}^{\frac 12}$ defines a norm. Similarly, in infinite dimensions, $\norm{f}_{L} := \ip{f}{Lf}^{\frac 12} = B(f,f)^{\frac 12}$ also defines a norm on the appropriate function space.
+
+We now present the continuous conjugate gradient algorithm as implemented in practice (Algorithm \ref{alg:ccg}) as well as the naive conjugate gradient algorithm directly applied to infinite dimensions without modification from the finite dimensional case (Algorithm \ref{alg:naive-cg}). In the following subsections, we discuss the modifications made and the reasons behind each one.
+\begin{algorithm}
+\caption{Continuous CG solving $R^* L R\, v_1 = R^* g$, where $g = f - LR\,v_2$.}
+\label{alg:ccg}
+\begin{algorithmic}[1]
+    \State $v_0 \gets 0$, \quad $r_0 \gets R^* g$, \quad $p_0 \gets R^* g$
+    \For{$k = 0, 1, 2, \dots$}
+        \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{R p_k}{L R\, p_k}$
+        \State $v_{k+1} \gets v_k + \alpha_k p_k$
+        \State $r_{k+1} \gets r_k - \alpha_k \Pi_{W_0}^* R^* L R\, \Pi_{W_0} p_k$
+        \State $\beta_k  \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+        \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+    \EndFor \quad $u_k = R(v_k + v_2)$
+\end{algorithmic}
+\end{algorithm}
+\begin{algorithm}
+\caption{Conjugate Gradient, naively applied to $\infty$ dimensions.}
+\label{alg:naive-cg}
+\begin{algorithmic}[1]
+    \State $u_0 \gets 0$, \quad $r_0 \gets f$, \quad $p_0 \gets f$
+    \For{$k = 0, 1, 2, \dots$}
+        \State $\alpha_k \gets \ip{r_k}{r_k} / \ip{p_k}{L p_k}$
+        \State $u_{k+1} \gets u_k + \alpha_k p_k$
+        \State $r_{k+1} \gets r_k - \alpha_k L p_k$
+        \State $\beta_k  \gets \ip{r_{k+1}}{r_{k+1}} / \ip{r_k}{r_k}$
+        \State $p_{k+1} \gets r_{k+1} + \beta_k p_k$
+    \EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Operator preconditioning}
+\label{subsec:operator_preconditioning}
+Note that $L$ is a differential operator and hence \emph{unbounded}: since $L$ has compact resolvent it has eigenvalues that converge to $\infty$ and hence $L$ has infinite condition number. Repeated applications of $L$ will thus typically grow the norm of the iterates to grow faster than exponentially, which is undesirable. We wish to reduce the condition number of the applications of the quasimatrix-quasivector product.
+
+To do this, we need to precondition the operator $L$. For our operator $L$, we will use the indefinite integration operator $R$ and its adjoint:
+\begin{equation}
+    \label{eq:indef_integral}
+    Rg(x) = \int_{-1}^x g(s) \dd s \qquad R^* g(x) = \int_x^1 g(s) \dd s
+\end{equation}
+The operator norms satisfy $\norm{R} = \norm{R^*} = \frac{4}{\pi} < \infty$ i.e. they are bounded operators. In addition, if $u \in H^{k}$ then $Ru \in H^{k+1}$ and $R^*u \in H^{k+1}$. In other words, $R$ and $R^*$ increase the regularity of the function by $1$ and thus are smoothers.
+We will now consider solving the preconditioned problem for the unknown function $v$
+\begin{equation}\label{eq:precond}
+    R^* L R\, v = R^* f,
+    \qquad
+    Rg(x) = \int_{-1}^x g(s) \dd s \qquad v \in W_0
+\end{equation}
+where the space $W_0$ is defined as the space $\set{f \in L^2: Rf \in V_0}$ representing the boundary conditions under the change of variable. For the indefinite integration operator, since for any function $f \in L^2$, we have $Rf(-1) = 0$ automatically so we only need to enforce $Rf(1) = 1$. This implies that $W_0$ is simply the space of zero mean functions. Note also that by conjugating $L$ with $R$, we preserve the positive definiteness i.e. $R^* L R$ is also positive definite and so we can still apply conjugate gradient to this problem.
+
+It turns out that the new operator $R^*L R : W_0 \to L^2$ has finite operator norm i.e.
+\begin{equation*}
+    \norm{R^* L R} = \sup_{u \in W_0} B(Ru, Ru) < \infty.
+\end{equation*}
+Hence, we can apply $R^* L R$ repeatedly without worrying about the $L^2$ norm of our functions blowing up faster than exponentially.
+
+
+\subsection{Projection onto the boundary conditions}
+Recall that a Krylov subspace given a matrix $A$ and initial vector $b$ is of the form 
+\begin{equation*}
+    K_k(A,b) = \set{b, Ab, \dots, A^{k-1} b}
+\end{equation*}
+The naive infinite dimensional analogue for the preconditioned problem \eqref{eq:precond} is given by 
+\begin{equation*}
+    K_k(R^* L R,R^* f) = \set{R^*f , R^*L R R^* f, \dots, (R^*L R)^{k-1} R^* f}
+\end{equation*}
+We wish to search for a solution $v \in W_0$ to satisfy the boundary conditions and so we would like our Krylov subspaces to also be subspaces of $W_0$. Even if $R^* f \in W_0$, applying $R^* L R$ does not preserve this, so
+$\spanv\set{R^* f, R^* L R\, R^* f, \dots}$ drifts off $W_0$ and it may not make sense to search for an approximate solution in such a space.
+
+To fix this, define the orthogonal projection onto the space $W_0$ given by $\Pi_{W_0}:L^2 \to W_0$, which we can write as 
+\begin{equation*}
+    \Pi_{W_0}(f) = \arg \min_{g \in W_0} \norm{f - g}_{L^2}
+\end{equation*}
+By considering the projected and preconditioned operator $\mc{T} := \Pi_{W_0}^* R^* L R \Pi_{W_0}$, repeated applications of $\mc{T}$ stay inside of $W_0$ and thus provided that the starting element $g = R^* f$ is in $W_0$, iterated products $\mc{T}^k g$ are also inside of $W_0$ and so the Krylov subspaces satisfy the boundary conditions.
+
+\subsubsection{Condition number}
+Classically, for positive definite matrices $A \in \R^{n \times n}$ the condition number is defined as the ratio of the largest eigenvalue to the smallest eigenvalue, which by the Courant-Fisher theorem can be written as 
+\begin{equation*}
+    \kappa(A) = \frac{\sup_{x \in \R^n, \norm{x}=1} \ip{x}{Ax}}{\inf_{x \in \R^n, \norm{x}=1} \ip{x}{Ax}}
+\end{equation*}
+It turns out that the operator $\mc{T}$ also has a finite condition number as well, where the condition number is now defined as 
+\begin{equation}
+    \label{eq:cont_cond_number}
+        \kappa_{W_0}(\mc{T}) = \frac{\sup_{v \in  W_0, \norm{v}=1} B(Rv, Rv)}{\inf_{v \in  W_0, \norm{v}=1} B(Rv, Rv)}
+\end{equation}
+This condition number can then be used to get exponential convergence estimates very similar to the classical conjugate gradient estimate \eqref{eq:cg_estimate}, which we state below
+\begin{theorem}[Corollary 2.8 in \cite{GiTo18}]
+    \label{thm:ccg_estimate}
+    Suppose that in \eqref{eq:bvp} the preconditioner is the indefinite integral operator \eqref{eq:indef_integral}. Then for the conjugate gradient iterates obtained from \ref{alg:ccg}, we have 
+    \begin{equation*}
+        \norm{u - u_k}_{L} \leq 2 \left(
+            \frac{\sqrt{\kappa_{W_0}(\mc{T})} - 1}{\sqrt{\kappa_{W_0}(\mc{T})} + 1}
+        \right)^k \norm{u}_L
+    \end{equation*}
+\end{theorem}
+Lastly we note that for the indefinite integration operator, we can explicitly bound the condition number as follows:
+\begin{theorem}[Theorem 2.6 in \cite{GiTo18}]
+    Let $L$ be as in \ref{eq:bvp} and $\mc{T}$ be the projected preconditioned operator $\Pi_{W_0}^* R^* L R \Pi_{W_0}$. Then we have 
+    \begin{equation*}
+        \kappa_{W_0}(\mc{T}) \leq \frac{\norm{a}_\infty + \norm{c}_\infty \frac{16}{\pi^2}}{\inf_{x \in [-1,1]} |a(x)|}
+    \end{equation*}
+\end{theorem}
+Under the assumptions in \eqref{eq:bvp}, this number is always finite.
+
+\subsection{General right hand sides}
+In general $R^* f$ does not lie in $W_0$, for example there is no reason for $R^* f$ to have $0$ mean in our case. From the functional analytic point of view, the weak formulation of finding a $u \in V_0 = H_0^1$ such that $B(u,\phi) = \ip{f}{\phi}$ for all $\phi \in V_0$ is sufficient to uniquely determine $u$ even if $f$ is only in $L^2$ and $f \notin V_0$ since $V_0$ is dense in $L^2$. However, for our preconditioned case of finding $v \in W_0$ such that $B(Rv,R \phi) = \ip{R^*f}{\phi}$ holds for all $\phi \in W_0$, this is not sufficient since $W_0$ is not a dense subspace of $L^2$. Indeed, for the case that $W_0$ is the space of $0$ mean functions, the orthogonal complement $W_0$ is the 1 dimensional subspace of constant functions and thus this weak formulation can only show that $R^* L R v = R^* f$ modulo $W_0^\perp$. 
+
+In order to fix this, we would like to separate out the component of the solution $v$ into $v = v_1 + v_2$ where $R^* L R v_1 \in W_0$. It turns out that this can be achieved if $v_2$ is
+any function solving the \textit{ancillary problem}
+\begin{equation}\label{eq:bc-correction}
+    R R^* L R v_2(\pm 1) = R R^* f(\pm 1),
+\end{equation}
+Provided that we know a function $v_2$ that satisfies \eqref{eq:bc-correction}, we can then solve for $v_1$ using the corrected right-hand side
+$g = f - L R v_2$. We claim that $R^* g \in W_0$ and thus can apply the CG method to get a Krylov subspace that satisfies the boundary conditions. This is because $R R^* g = R R^* f - R R^* L R v_2$ which by \eqref{eq:bc-correction} has zero Dirichlet conditions.
+
+At first glance, the ancillary problem \eqref{eq:bc-correction} may look difficult to solve. However we note that there are only two linear constraints to satisfy and there are many such possible functions $v_2$. In our case, we automatically have for any $v_2$ that $R R^* L R v_2(-1) = R R^* f(-1)$ and thus we only need to check the other case. Define $w(x)$ to be any function in $W_0$ (here, $w(x)=x$ is satisfactory) and constants 
+\begin{equation*}
+    \eta = R R^* L R w(1) \qquad \mu R R^* f(-1)
+\end{equation*}
+Then provided that $\eta \neq 0$ we can just set $v_2 = \frac{\mu}{\eta} w$. We can generalise this type of construction, for example in subsection \ref{subsec:4th_order}, we demonstrate how to solve the ancillary problem with 4th order operators which have more boundary conditions.
+
+% =====================================================================
+\section{Numerical examples and benchmarking}
+\label{sec:experiments}
+In this section we show a few numerical examples demonstrating the types of problems one can solve with this type of CG method.
+\subsection{Oscillatory 2nd order problem}
+\label{sec:osc-example}
+We solve, for varying $\omega$,
+\begin{equation}\label{eq:osc-bvp}
+    -u''(x) + \bigl(\sin(163 x) + 1 + e^x\bigr) u(x) = \omega \sin(\omega x),
+    \qquad u(\pm 1) = 0.
+\end{equation}
+The non-constant coefficients and right-hand side are oscillatory and
+require many Chebyshev modes to resolve to machine precision. In Figure \ref{fig:osc-soln}, we use Continuous CG to solve \eqref{eq:osc-bvp} to machine precision and plot it for $\omega = 100$, as well as display the absolute values of the Chebyshev-$T$ coefficients on the right. We note that although the solution $u$ is analytic, it is highly oscillatory and thus the decay of the coefficients is slow, although still exponential.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.45\textwidth]{../thing1.pdf}\hfill
+  \includegraphics[width=0.45\textwidth]{../thing11.pdf}
+  \caption{Solution and Chebyshev coefficient decay for
+  \cref{eq:osc-bvp}.}
+  \label{fig:osc-soln}
+\end{figure}
+
+The convergence rate matches that of standard CG, with $\kappa$ the
+condition number\eqref{eq:cont_cond_number} of $R^* L R$ restricted to the image of $\Pi_{W_0}$ (see Theorem \ref{thm:ccg_estimate}):
+\begin{equation}\label{eq:cg-rate}
+    \norm{u - u_k}_L
+    \leq 2 \left(\frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}\right)^k \norm{u}_L
+    \leq 2 \left(\frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}\right)^k \norm{u}^{1/2} \norm{f}^{1/2}.
+\end{equation}
+where in the last equality we used the fact that $Lu = f$ and Cauchy-Schwarz.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.55\textwidth]{../thing2.pdf}
+  \caption{Residual norm vs.\ iteration count, confirming
+  \cref{eq:cg-rate}.}
+  \label{fig:residuals}
+\end{figure}
+
+We compare continuous CG with the 1D ultraspherical spectral method using adaptive selection of $p$ to resolve to machine
+precision. For the ultraspherical method we use an optimal complexity $O(p m)$ almost-banded solver, where $m$ is the bandwidth of the banded part of the matrix.
+
+\begin{table}[htbp]
+\footnotesize
+\caption{Timings (s) of continuous CG vs.\ USM, on \cref{eq:osc-bvp}.}
+\label{tab:bench}
+\begin{center}
+\begin{tabular}{r|rr|r|r}
+    \toprule
+    $\omega$ & CG (s) & USM (s) & $p_{\text{USM}}$ & $\norm{u_{\text{CG}} - u_{\text{USM}}}$ \\
+    \midrule
+    100  & 0.204 & 0.143 & 512  & $2.1 \times 10^{-14}$ \\
+    500  & 0.396 & 0.719 & 1024 & $2.1 \times 10^{-14}$ \\
+    1000 & 0.861 & 2.697 & 2048 & $4.0 \times 10^{-14}$ \\
+    2000 & 2.225 & 6.879 & 4096 & $2.0 \times 10^{-13}$ \\
+    \bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+The CG solver scales \emph{sub-linearly}: the iteration count is
+independent of the right-hand side (note how the bound in \eqref{eq:cg-rate} only depends on $\norm{f}$ and does not care about how oscillatory $f$ is), so additional time only reflects
+the increasing number of Chebyshev modes required. The ultraspherical method suffers from
+$O(m p)$ scaling with large bandwidth $m$, due to the oscillatory nature of the operator requiring many modes to represent spectrally accurately.
+
+
+\subsection{Euler-Bernoulli static beam equation}
+
+\label{subsec:4th_order}
+Consider the Euler-Bernoulli model \cite[Chapter 8]{timoshenko_gere_1997} of deflection of a steel rod with circular cross section and varying thickness $u:[-1,1] \to \R$ of length $2$ and radius $r(x) = 0.02 + 0.01x$. The second moment of area is given by $I(x) = \frac{\pi}{4} r(x)^4$ and the deflection of the rod satisfies the equation
+\begin{equation*}
+    (E I(x) u''(x))'' = f(x) \qquad u(\pm 1) = u'(\pm 1) = 0
+\end{equation*}
+where $E$ is the Young's modulus (which we take here to be $2 \times 10^{11}$, the value for steel) and $f(x)$ is the weight per unit length on the rod, which we take here to be $f(x) = -\rho g \pi r(x)^2 = -77000 \pi r(x)^2$ representing gravity acting on the rod. The Dirichlet and Neumann conditions represent clamping the rod at both ends in fixed positions.
+
+The operator $Lu = (E I(x) u''(x))''$ is 4th order and thus we must use a stronger preconditioner than in the 2nd order case. It turns out that the correct preconditioner to use for this problem is the positive definite operator $M = R^* R$. One can show that using this preconditioner, $M^* L M$ is simply the multiplication operator corresponding to $E I(x)$ and thus is clearly bounded and has a condition number $\kappa_{W_0}(M^* L M) = \frac{\norm{I}_\infty}{\inf_{x \in [-1,1]} |I(x)|}$. Under the preconditioner $M$, the space $W_0$ now becomes
+\begin{equation*}
+    W_0 = \set{f \in L^2 : \ip{f}{1} = \ip{f}{1-x} = 0}.
+\end{equation*}
+One can verify that $W_0$ is exactly the space $\set{f \in L^2 : Mf \in V_0}$ where $V_0$ is the space of functions satisfying the boundary conditions i.e.
+\begin{equation*}
+    V_0 = \set{f \in H^2 : f(\pm 1) = f'(\pm 1) = 0}.
+\end{equation*}
+The orthogonal projection $\Pi_{W_0}$ can then be calculated by inverting the Gram matrix $G$ associated with the functions $1$ and $1-x$ and is given by
+\begin{equation*} 
+    G =
+    \begin{pmatrix}
+        \ip{1}{1} & \ip{1}{1-x} \\
+        \ip{1-x}{1} & \ip{1-x}{1-x}
+    \end{pmatrix}
+    =
+    \begin{pmatrix}
+        2 & 2 \\
+        2 & \frac{8}{3}
+    \end{pmatrix}.
+\end{equation*}
+We then see that the orthogonal projection can be explicitly written as 
+\begin{align*}
+\Pi_{W_0} f
+&= 
+\left(2\ip{f}{1} - \frac{3}{2}\ip{f}{1-x}\right)\,1
++
+\left(-\frac{3}{2}\ip{f}{1} + \frac{3}{2}\ip{f}{1-x}\right)\,(1-x).
+\end{align*}
+The corresponding ancillary problem is now 4 separate equations instead of just 2 in the 2nd order case
+\begin{align*}
+    M M^* L M v_2(\pm 1) &= M M^* f (\pm 1)\\
+    (M M^* L M v_2)'(\pm 1) &= (M M^* f')(\pm 1)
+\end{align*}
+Two of these constraints are trivial, and thus we have to enforce the remaining two conditions
+\begin{align*}
+    M M^* L M v_2(-1) = M M^* f (-1) \qquad (M M^* L M v_2)'(1) = (M M^* f')(1).
+\end{align*}
+We can find an appropriate function $v_2$ by solving the small $2 \times 2$ system $\eta a = \mu$ given by considering two linearly independent polynomials $p_1, p_2 \in W_0$ which make the $2 \times 2$ matrix $\eta$ invertible ($p_1$ and $p_2$ are basically arbitrary: one can choose them to be $\Pi_{W_0} T_2$ and $\Pi_{W_0} T_3$ where $T_j$ are Chebyshev polynomials, for example).
+\begin{equation*}
+    \eta = \begin{pmatrix}
+        M M^* L M p_1(-1) &  M M^* L M p_2(-1) \\
+        (M M^* L M p_1)'(1) &  (M M^* L M p_2)'(1)
+    \end{pmatrix} \qquad
+    \mu = \begin{pmatrix}
+        M M^* f(-1) \\ (M M^* f)'(1)
+    \end{pmatrix}
+\end{equation*}
+The function $v_2 = a_1 p_1 + a_2 p_2$ where $a = \eta^{-1} \mu$ then solves the ancillary problem and thus we can solve this equation using the continuous conjugate gradient method. We plot in Figure \ref{fig:rod_deflection} the rod deflection (or in other words, what the rod physically looks like). Note that this solution matches our physical intuition: the rod sags slightly, and bends more at the thinner end of the rod since that section is more flexible.
+
+\begin{figure}
+    \centering
+    \label{fig:rod_deflection}
+    \includegraphics[width=0.55\textwidth]{../rod_deflection.pdf}
+    \caption{Deflection of the steel rod under gravity. One should interpret this plot as what the steel rod looks like physically under gravity: note the scale of the axis exaggerates the bending of the rod.}
+\end{figure}
+
+\subsubsection{Eigenvalues and eigenfunctions}
+Continuing on the quasimatrix philosophy, given that we can now solve $Lu = f$ we can consider solving for eigenvalues as well. Note that $L$ here is an operator with compact resolvent as well as positive definite, hence it can be diagonalised in the sense that there is an orthonormal basis of eigenvectors $\phi_j$ and associated eigenvalues $\lambda_j$ such that 
+\begin{equation*}
+    L u = \sum_{j=1}^\infty \lambda_j \ip{u}{\phi_j} \phi_j
+\end{equation*}
+whenever $u$ is in the domain of $L$ so that the sum converges. Our goal is to compute $\phi_j$ and $\lambda_j$ for the lowest $n$ eigenvalues. One classical method for computing the lowest $n$ eigenvalues of a matrix is simultaneous inverse iteration \cite[Chapter 7]{golubvanloan2013}, which only requires solving $Ax = b$ to iteratively compute approximations to the true eigenvalues and eigenvectors: we will apply this method to the infinite dimensional case.
+
+We compute the lowest 5 eigenvalues until the difference in the approximate eigenvalues in successive iterations drops below $10^{-8}$ using simultaneous iteration by solving the system $Lu = f$ via continuous conjugate gradient and performing Gram-Schmidt orthogonalisation on the approximate eigenfunctions after each quasimatrix solve. The approximate eigenvalues are given by Rayleigh quotients and are listed approximately below:
+\begin{table}[h]
+\centering
+\begin{tabular}{c c}
+\hline
+Eigenvalue & Approximation \\
+\hline
+$\lambda_1$ & $5.8060028 \times 10^{5}$ \\
+$\lambda_2$ & $4.2519944 \times 10^{6}$ \\
+$\lambda_3$ & $1.6084925 \times 10^{7}$ \\
+$\lambda_4$ & $4.3630781 \times 10^{7}$ \\
+$\lambda_5$ & $9.6975079 \times 10^{7}$ \\
+\hline
+\end{tabular}
+\caption{Eigenvalues $\lambda_1$ to $\lambda_5$ (8 significant figures).}
+\end{table}
+
+We plot the eigenfunctions in Figure \ref{fig:eigenfunctions}. Note that the eigenfunctions have the physical interpretation of modes of vibration and the eigenvalues are the corresponding frequencies of vibration.
+\begin{figure}
+    \centering
+    \label{fig:eigenfunctions}
+    \includegraphics[width=0.55\textwidth]{../eigenfunctions.pdf}
+    \caption{The five lowest eigenvalues and the corresponding eigenfunctions, representing the natural frequencies at which the rod vibrates at, computed using simultaneous inverse iteration combined with continuous conjugate gradient.}
+\end{figure}
+\subsection{Allen-Cahn equation}
+For fun we will solve the Allen-Cahn equation in 1D which is given by the following nonlinear parabolic problem. The Allen-Cahn equation was first derived in the context of phase separation of alloys \cite{allencahn1979}.
+\begin{equation}
+    \label{eq:allen_cahn}
+    u_t = u'' - \frac{1}{ \eps^2}(u^3 - u) \qquad u(\pm 1) = 0
+\end{equation}
+We treat this equation with a standard implicit-explicit Euler scheme of the form 
+\begin{equation*}
+    (1 - h \frac{\dd^2}{\dd x^2}) u^{n+1} = u^{n} - \frac{h}{\eps^2 }(u^3 - u)
+\end{equation*}
+where we note that the left-hand side operator is positive definite and thus amenable to CG, whilst the right-hand side is treated pseudospectrally. We solve this equation with initial condition $u_0(x) = \frac{1}{10} \sin(\pi x)$ and step size $h=0.01$ up to time $T=0.2$ and $\eps = 0.1$ which takes about 3 seconds to do 20 iterations. We plot in Figure \ref{fig:allen_cahn} the numerical solution, which displays a phase separation between the decomposition of the domain $x > 0$ and $x < 0$, which corresponds to the initial condition's positive and negative parts.
+
+\begin{figure}
+    \centering
+    \label{fig:allen_cahn}
+    \includegraphics[width=0.55\textwidth]{../allen_cahn.pdf}
+    \caption{Numerical solution of the Allen-Cahn equation \eqref{eq:allen_cahn} showing convergence to a steady state.}
+\end{figure}
+% =====================================================================
+\section{Generalisations and conclusions}
+\label{sec:generalisations}
+In this report we have reviewed the quasimatrix method for solving 1D boundary value problems using a continuous analogue of the conjugate gradient Krylov method. We use it to solve various 1D problems both linear and nonlinear to spectral accuracy.
+
+Quasimatrix methods extend naturally to two-dimensional boundary value problems by using Quasimatrices with indices which are now products of intervals e.g. we can have $[-1,1]^2 \times [-1,1]^2$ quasimatrices. Quasivectors of functions defined on 2D rectangular domains are implemented using adaptive square truncations of bivariate Chebyshev coefficients and such implementations exist in \cite{chebfun2014}. This approach becomes substantially more computationally expensive and is currently not competitive with tensor-product spectral solvers such as the ultraspherical method.
+
+The assumptions on $L$ can also be relaxed: continuous MINRES is applicable to self-adjoint indefinite operators (such as the one encountered in Subsection \ref{subsec:4th_order}), while continuous GMRES can handle more general non-self-adjoint differential operators.
+
+Finally, problems with piecewise smooth solutions where the kinks are known in advance can be addressed by partitioning the domain and concatenating quasivectors across subintervals e.g. using two separate quasivectors defined on $[-1,0]$ and $[0,1]$ joined together across the interface. This allows the framework to accommodate discontinuities in higher derivatives while preserving spectral accuracy within each segment.
+
+\bibliographystyle{siamplain}
+\bibliography{references}
+\end{document}
